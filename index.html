@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Речной Остров — Интерактивное бронирование с бесшовным видео</title>
+    <meta
+      name="description"
+      content="Интерактивный сайт бронирования загородного курорта с бесшовными AI-видео переходами от статичной живой аэросъёмки к каждому шале."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles/main.css" />
+  </head>
+  <body>
+    <div class="ambient-backdrop" aria-hidden="true"></div>
+    <div class="ambient-vignette" aria-hidden="true"></div>
+
+    <!-- Мобильная верхняя панель -->
+    <header class="mobile-topbar">
+      <div class="mobile-brand">Речной Остров</div>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="pill-btn is-primary" data-action="open-studio">AI-студия</button>
+        <button type="button" class="pill-btn" id="mobile-btn-pause" aria-label="Пауза или запуск фонового видео">⏸</button>
+      </div>
+    </header>
+
+    <main class="theater">
+      <!-- Левая панель (Desktop): бренд, список объектов и инструменты -->
+      <aside class="side-rail-left" aria-label="Выбор шале и управление">
+        <div>
+          <div class="brand-card">
+            <span class="brand-eyebrow">● Эко-курорт на воде</span>
+            <h1 class="brand-title">Речной<br />Остров</h1>
+            <p class="brand-subtitle">
+              Живой вид с дрона: вода течёт, листва колышется, камера неподвижна. Кликните на любой дом — и мы плавно подлетим к нему без склейки и чёрной вспышки.
+            </p>
+          </div>
+
+          <div class="house-list">
+            <div class="house-list-title">Объекты для бронирования (клавиши 1–4)</div>
+            <div id="desktop-house-list" style="display:flex;flex-direction:column;gap:10px;"></div>
+          </div>
+        </div>
+
+        <div class="left-controls">
+          <button type="button" class="pill-btn is-primary" data-action="open-studio">
+            AI Видео-студия
+          </button>
+          <button type="button" class="pill-btn" data-action="toggle-compare-raw" aria-pressed="false">
+            Бесшовный стык (ФИКС)
+          </button>
+          <button type="button" class="pill-btn" id="btn-pause-motion">
+            Пауза фона
+          </button>
+          <button type="button" class="pill-btn" id="btn-toggle-debug" aria-pressed="false">
+            Debug HUD
+          </button>
+        </div>
+      </aside>
+
+      <!-- Центральная интерактивная сцена (ровно 576×1024) -->
+      <section class="stage-viewport" aria-label="Интерактивная карта курорта">
+        <video
+          id="video-layer-a"
+          class="video-layer"
+          poster="./assets/anchor.jpg"
+          muted
+          playsinline
+          loop
+          preload="auto"
+          aria-hidden="true"
+        ></video>
+        <video
+          id="video-layer-b"
+          class="video-layer"
+          muted
+          playsinline
+          preload="auto"
+          aria-hidden="true"
+        ></video>
+
+        <div class="stage-scrim-top" aria-hidden="true"></div>
+        <div class="stage-scrim-bottom" aria-hidden="true"></div>
+
+        <div class="stage-top-hud">
+          <button type="button" id="btn-back" class="btn-back is-hidden">
+            ← Вернуться на карту
+          </button>
+        </div>
+
+        <svg
+          id="hotspot-overlay"
+          class="hotspot-overlay"
+          viewBox="0 0 576 1024"
+          preserveAspectRatio="none"
+          aria-label="Кликабельные дома на карте"
+        ></svg>
+
+        <div id="stage-hint" class="stage-hint">
+          <span class="hint-dot" aria-hidden="true"></span>
+          <span>Нажмите на любой дом для пролёта камеры</span>
+        </div>
+      </section>
+
+      <!-- Правая колонка: карточка архитектуры ИЛИ панель бронирования + Debug HUD -->
+      <aside class="side-rail-right" aria-label="Бронирование и диагностика">
+        <div id="welcome-seam-card" class="welcome-seam-card">
+          <h2>Ваши 2 AI-видео подключены!</h2>
+          <p>
+            Фон — ваш реальный <code>720×1280</code> живой цикл с реки, а клик по <strong>Шале №2</strong> запускает ваш FPV-пролёт прямо через крыльцо внутрь деревянной спальни.
+          </p>
+          <div class="seam-mini-steps">
+            <div class="seam-mini-step">
+              <strong>31.5 → 0.0</strong>
+              MAD старта после выравнивания
+            </div>
+            <div class="seam-mini-step">
+              <strong>0.29с</strong>
+              Плавный мост сдвига и цвета
+            </div>
+            <div class="seam-mini-step">
+              <strong>1.65×</strong>
+              Обратный отлёт в точный кадр
+            </div>
+          </div>
+          <button type="button" class="btn-cta" data-action="launch-chalet-2">
+            ▶ Запустить пролёт к Шале №2
+          </button>
+          <button type="button" class="pill-btn" style="justify-content:center;" data-action="toggle-compare-raw" aria-pressed="false">
+            Бесшовный стык (ФИКС)
+          </button>
+          <button type="button" class="pill-btn is-primary" style="justify-content:center;" data-action="open-studio">
+            Открыть AI Видео-студию →
+          </button>
+        </div>
+
+        <div id="booking-sheet" class="booking-sheet is-hidden" aria-live="polite">
+          <div class="sheet-header compact-header">
+            <div class="compact-title-block">
+              <h2 class="sheet-title" data-field="title"></h2>
+              <div class="compact-meta" data-field="meta"></div>
+            </div>
+            <button type="button" class="sheet-close-mobile" data-action="sheet-close" aria-label="Вернуться на карту">✕</button>
+          </div>
+
+          <form id="booking-form" class="booking-form compact-form" novalidate>
+            <div class="compact-controls-row">
+              <div class="field compact-field">
+                <label for="booking-checkin">Заезд</label>
+                <input type="date" id="booking-checkin" required />
+              </div>
+              <div class="field compact-field">
+                <label for="booking-checkout">Выезд</label>
+                <input type="date" id="booking-checkout" required />
+              </div>
+              <div class="compact-guests-wrap">
+                <span class="compact-guests-label">Гости</span>
+                <div class="stepper-controls compact-stepper">
+                  <button type="button" class="stepper-btn" data-action="guests-minus" aria-label="Уменьшить число гостей">−</button>
+                  <strong data-field="guests">2</strong>
+                  <button type="button" class="stepper-btn" data-action="guests-plus" aria-label="Увеличить число гостей">+</button>
+                </div>
+              </div>
+            </div>
+
+            <p class="form-error" data-field="error" role="alert"></p>
+
+            <button type="submit" class="btn-cta compact-cta" data-field="submit-cta">
+              Забронировать
+            </button>
+          </form>
+        </div>
+
+        <div id="debug-hud" class="debug-hud is-hidden" aria-label="Телеметрия видео-слоёв">
+          <div class="debug-hud-title">LIVE SEAM TELEMETRY</div>
+          <div class="debug-row"><span>State</span><strong data-dbg="state">IDLE</strong></div>
+          <div class="debug-row"><span>Clip</span><strong data-dbg="clip">idle</strong></div>
+          <div class="debug-row"><span>Active layer</span><strong data-dbg="active">A</strong></div>
+          <div class="debug-row"><span>Opacity</span><strong data-dbg="layers">A:1.00 B:0.00</strong></div>
+          <div class="debug-row"><span>Playhead</span><strong data-dbg="time">0.00s / 0.00s</strong></div>
+          <div class="debug-row"><span>Crossfade</span><strong data-dbg="fade">300мс</strong></div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Мобильный нижний выбор домов -->
+    <nav id="mobile-house-bar" class="mobile-house-bar" aria-label="Быстрый выбор шале"></nav>
+
+    <!-- Нативный модальный диалог подтверждения брони -->
+    <dialog id="booking-confirm-dialog" closedby="any" aria-labelledby="confirm-dialog-title">
+      <div class="dialog-header">
+        <h1 id="confirm-dialog-title">Заявка на бронь принята</h1>
+        <form method="dialog">
+          <button type="submit" class="dialog-close-btn" value="close" aria-label="Закрыть окно">✕</button>
+        </form>
+      </div>
+      <div class="dialog-body">
+        <p style="margin:0;color:var(--text-secondary);font-size:0.88rem;">
+          Мы закрепили выбранные даты за вами. Администратор свяжется в течение 10 минут для подтверждения.
+        </p>
+        <div class="voucher-box" data-field="voucher"></div>
+        <form method="dialog">
+          <button type="submit" class="btn-cta" value="ok" autofocus>Отлично, вернуться к просмотру</button>
+        </form>
+      </div>
+    </dialog>
+
+    <!-- Нативный модальный диалог: AI Видео-студия -->
+    <dialog id="studio-dialog" closedby="any" aria-labelledby="studio-dialog-title">
+      <div class="dialog-header">
+        <h1 id="studio-dialog-title">AI Видео-студия · Бесшовные переходы</h1>
+        <form method="dialog">
+          <button type="submit" class="dialog-close-btn" value="close" aria-label="Закрыть студию" autofocus>✕</button>
+        </form>
+      </div>
+
+      <div class="studio-tabs" role="tablist" aria-label="Разделы студии">
+        <button type="button" class="studio-tab" role="tab" aria-selected="true" data-tab="arch">Схема для 2 AI-видео</button>
+        <button type="button" class="studio-tab" role="tab" aria-selected="false" data-tab="test">Быстрый тест 2 видео</button>
+        <button type="button" class="studio-tab" role="tab" aria-selected="false" data-tab="prompts">Промпты и скрипт FFmpeg</button>
+      </div>
+
+      <div class="dialog-body">
+        <!-- Вкладка 1: Архитектура -->
+        <section class="studio-panel is-active" data-panel="arch">
+          <div class="studio-callout">
+            <strong>Точный ответ, как бесшовно соединить 2 ВАШИХ AI-видео</strong> (живой статичный фон + реальный 3D-пролёт к среднему A-Frame дому):
+          </div>
+
+          <div class="arch-diagram arch-diagram-2x2">
+            <div class="arch-step">
+              <span class="arch-step-num">1. Кадр из видео</span>
+              <h3>Вытащить кадр №0 из idle.mp4</h3>
+              <p>Не берите исходный JPG как старт Видео 2! Возьмите <code>anchor_from_idle.png</code> (кадр №0 из уже готового <code>idle.mp4</code>) — тогда гамма, резкость и кроп совпадут пиксель-в-пиксель.</p>
+            </div>
+            <div class="arch-step">
+              <span class="arch-step-num">2. Единый 9:16</span>
+              <h3>Last Frame строго 9:16</h3>
+              <p>Фото фасада A-Frame (<code>740×1024</code>) уже обрезано в <code>chalet_2_endframe_9x16.jpg</code> (<code>576×1024</code>), чтобы Kling / Veo / Runway не исказили масштаб.</p>
+            </div>
+            <div class="arch-step">
+              <span class="arch-step-num">3. Плавный разгон</span>
+              <h3>0.3с статики на старте</h3>
+              <p>В промпте Видео 2 задайте: первые 0.3с камера неподвижна, река течёт — затем плавный спуск дрона к веранде A-Frame.</p>
+            </div>
+            <div class="arch-step">
+              <span class="arch-step-num">4. Motion-Bridge</span>
+              <h3>2 буфера + микро-рывок</h3>
+              <p>При клике в случайную секунду фаза волн реки не совпадёт с кадром №0. Связка <code>requestVideoFrameCallback</code> + crossfade <code>0→1</code> + <code>scale 1→1.022 / blur 1.2px</code> прячет стык на 100%.</p>
+            </div>
+          </div>
+
+          <div class="studio-callout" style="background:rgba(240,177,103,0.09);border-color:rgba(240,177,103,0.3);color:#ffe7c7;">
+            <strong>5. Что делать при возврате назад?</strong><br />
+            Если у вас только 2 видео (без отдельного <code>flyout</code>): либо сгенерируйте его автоматически скриптом <code>scripts/prep_seamless_pair.py</code> через ускоренный FFmpeg-реверс (<code>1.45×</code>, никогда JS <code>playbackRate=-1</code>), либо сайт сам плавно вернёт вас на карту через обратный <code>Motion-Bridge</code>!
+          </div>
+        </section>
+
+        <!-- Вкладка 2: Быстрый тест 2 видео -->
+        <section class="studio-panel" data-panel="test">
+          <div class="keyframe-pair">
+            <div class="keyframe-card">
+              <img src="./assets/anchor.jpg" alt="Start Frame — общий план" />
+              <div>
+                <strong>Start Frame (576×1024)</strong>
+                <span><code>assets/anchor.jpg</code><br />(лучше заменить на кадр №0 из вашего idle.mp4)</span>
+              </div>
+            </div>
+            <div class="keyframe-arrow" aria-hidden="true">→</div>
+            <div class="keyframe-card">
+              <img src="./assets/chalet_2_endframe_9x16.jpg" alt="End Frame — фасад A-Frame 9:16" />
+              <div>
+                <strong>End Frame (576×1024)</strong>
+                <span><code>chalet_2_endframe_9x16.jpg</code><br />Готовый 9:16 кроп вашего фото</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="quick-pair-grid" data-field="quick-pair-grid"></div>
+
+          <div class="sliders-grid">
+            <div class="slider-box">
+              <label for="studio-crossfade">
+                <span>Длительность Crossfade</span>
+                <span data-field="crossfade-val">300 мс</span>
+              </label>
+              <input type="range" id="studio-crossfade" min="0" max="700" step="20" value="300" />
+            </div>
+            <div class="slider-box">
+              <label for="studio-flyout-speed">
+                <span>Скорость отлёта</span>
+                <span data-field="speed-val">1.0×</span>
+              </label>
+              <input type="range" id="studio-flyout-speed" min="0.8" max="2.0" step="0.1" value="1.0" />
+            </div>
+            <div class="slider-box" style="justify-content:center;gap:10px;">
+              <label style="align-items:center;cursor:pointer;">
+                <span>Motion-Bridge (прятать фазу волн)</span>
+                <input type="checkbox" id="studio-bridge-toggle" checked style="accent-color:var(--accent-amber);width:17px;height:17px;" />
+              </label>
+              <label style="align-items:center;cursor:pointer;">
+                <span>Показывать Debug HUD</span>
+                <input type="checkbox" id="studio-debug-toggle" style="accent-color:var(--accent-teal);width:17px;height:17px;" />
+              </label>
+            </div>
+          </div>
+
+          <details class="studio-details">
+            <summary>Дополнительные слоты для остальных домов (3 клипа на объект)</summary>
+            <div class="upload-grid" data-field="upload-grid" style="margin-top:10px;"></div>
+          </details>
+        </section>
+
+        <!-- Вкладка 3: Промпты и FFmpeg -->
+        <section class="studio-panel" data-panel="prompts">
+          <p style="margin:0;font-size:0.83rem;color:var(--text-secondary);">
+            Рабочий пайплайн для ваших 2 реальных AI-видео: <code>scripts/prep_seamless_pair.py</code> сам вытащит кадры, выровняет яркость и соберёт быстрый <code>flyout</code>.
+          </p>
+          <div data-field="prompts-list" style="display:flex;flex-direction:column;gap:12px;"></div>
+        </section>
+      </div>
+    </dialog>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

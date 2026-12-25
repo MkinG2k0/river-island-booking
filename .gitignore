@@ -1,0 +1,10 @@
+.vercel/
+scripts/_tmp/
+scripts/_pair_frames/
+scripts/_pair_tmp/
+scripts/_ai_raw/
+scripts/_ai_crops/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
