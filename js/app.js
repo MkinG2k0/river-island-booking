@@ -132,12 +132,12 @@ function buildHouseLists(desktopListEl, mobileBarEl, onSelect, onHover) {
     btn.addEventListener('mouseleave', () => onHover(null));
     desktopListEl.appendChild(btn);
 
-    // Mobile pill chip
+    // Mobile pill chip — короткие чистые названия
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'mobile-chip';
     chip.dataset.propId = prop.id;
-    chip.textContent = `${prop.keyNum}. ${prop.shortName} · ${formatRub(prop.pricePerNight)}`;
+    chip.textContent = prop.shortName;
     chip.addEventListener('click', () => onSelect(prop.id));
     mobileBarEl.appendChild(chip);
   }
@@ -151,6 +151,7 @@ function main() {
   const hotspotsSvg = document.getElementById('hotspot-overlay');
   const desktopList = document.getElementById('desktop-house-list');
   const mobileBar = document.getElementById('mobile-house-bar');
+  const mobileTopbar = document.getElementById('mobile-topbar');
   const backBtn = document.getElementById('btn-back');
   const hintEl = document.getElementById('stage-hint');
   const pauseBtn = document.getElementById('btn-pause-motion');
@@ -180,9 +181,9 @@ function main() {
   };
 
   const setDebugVisible = (visible) => {
-    debugHud.classList.toggle('is-hidden', !visible);
+    if (debugHud) debugHud.classList.toggle('is-hidden', !visible);
     if (debugToggleBtn) debugToggleBtn.setAttribute('aria-pressed', String(visible));
-    const cb = studioDialog.querySelector('#studio-debug-toggle');
+    const cb = studioDialog ? studioDialog.querySelector('#studio-debug-toggle') : null;
     if (cb) cb.checked = visible;
   };
 
@@ -197,8 +198,9 @@ function main() {
       const isFlyingIn = state === DirectorState.FLYING_IN;
 
       hotspotsSvg.classList.toggle('is-hidden', !isOverview);
-      hintEl.classList.toggle('is-hidden', !isOverview);
-      mobileBar.classList.toggle('is-hidden', !isOverview);
+      if (hintEl) hintEl.classList.toggle('is-hidden', !isOverview);
+      if (mobileBar) mobileBar.classList.toggle('is-hidden', !isOverview);
+      if (mobileTopbar) mobileTopbar.classList.toggle('is-hidden', !isOverview);
       backBtn.classList.toggle('is-hidden', isOverview);
 
       for (const item of document.querySelectorAll('.house-item')) {
@@ -209,14 +211,13 @@ function main() {
         const prop = getPropertyById(propertyId);
         if (prop) bookingUI.open(prop);
       } else if (isFlyingIn && propertyId) {
-        // Чуть заранее закрываем старую панель, если переключались между домами
         bookingUI.close();
       } else if (state === DirectorState.FLYING_OUT || isOverview) {
         bookingUI.close();
       }
     },
     onTelemetry: (t) => {
-      if (debugHud.classList.contains('is-hidden')) return;
+      if (!debugHud || debugHud.classList.contains('is-hidden')) return;
       debugHud.querySelector('[data-dbg="state"]').textContent = t.state;
       debugHud.querySelector('[data-dbg="clip"]').textContent = t.clipKey;
       debugHud.querySelector('[data-dbg="active"]').textContent = t.activeLayerName;
@@ -226,12 +227,14 @@ function main() {
     },
   });
 
-  const studio = new StudioPanel({
-    dialogEl: studioDialog,
-    director,
-    debugHudEl: debugHud,
-    onToggleDebug: setDebugVisible,
-  });
+  const studio = studioDialog
+    ? new StudioPanel({
+        dialogEl: studioDialog,
+        director,
+        debugHudEl: debugHud,
+        onToggleDebug: setDebugVisible,
+      })
+    : null;
 
   const handleSelectHouse = () => {
     // В демо-режиме клик по любому зданию всегда открывает Шале №2 с реальным AI-пролётом
@@ -257,10 +260,10 @@ function main() {
   if (mobilePauseBtn) mobilePauseBtn.addEventListener('click', handleTogglePause);
 
   for (const btn of studioBtns) {
-    btn.addEventListener('click', () => studio.open());
+    if (studio) btn.addEventListener('click', () => studio.open());
   }
 
-  if (debugToggleBtn) {
+  if (debugToggleBtn && debugHud) {
     debugToggleBtn.addEventListener('click', () => {
       const next = debugHud.classList.contains('is-hidden');
       setDebugVisible(next);
@@ -289,7 +292,7 @@ function main() {
 
   // Клавиатурная навигация: Esc возвращает на карту, 1-4 перелетают к домикам
   document.addEventListener('keydown', (e) => {
-    if (studioDialog.open || confirmDialog.open) return;
+    if ((studioDialog && studioDialog.open) || (confirmDialog && confirmDialog.open)) return;
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
     if (e.key === 'Escape' && director.state !== DirectorState.IDLE) {

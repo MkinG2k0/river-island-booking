@@ -2,16 +2,16 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Речной Остров — Интерактивное бронирование с бесшовным видео</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Речной Остров — Бронирование шале у воды</title>
     <meta
       name="description"
-      content="Интерактивный сайт бронирования загородного курорта с бесшовными AI-видео переходами от статичной живой аэросъёмки к каждому шале."
+      content="Интерактивное бронирование загородного эко-курорта Речной Остров."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./styles/main.css" />
@@ -20,50 +20,31 @@
     <div class="ambient-backdrop" aria-hidden="true"></div>
     <div class="ambient-vignette" aria-hidden="true"></div>
 
-    <!-- Мобильная верхняя панель -->
-    <header class="mobile-topbar">
+    <!-- Мобильная верхняя панель: только чистый логотип без кнопок -->
+    <header class="mobile-topbar" id="mobile-topbar">
       <div class="mobile-brand">Речной Остров</div>
-      <div style="display:flex;gap:6px;">
-        <button type="button" class="pill-btn is-primary" data-action="open-studio">AI-студия</button>
-        <button type="button" class="pill-btn" id="mobile-btn-pause" aria-label="Пауза или запуск фонового видео">⏸</button>
-      </div>
     </header>
 
     <main class="theater">
-      <!-- Левая панель (Desktop): бренд, список объектов и инструменты -->
-      <aside class="side-rail-left" aria-label="Выбор шале и управление">
+      <!-- Левая панель (Desktop): бренд и список объектов -->
+      <aside class="side-rail-left" aria-label="Выбор шале">
         <div>
           <div class="brand-card">
             <span class="brand-eyebrow">● Эко-курорт на воде</span>
             <h1 class="brand-title">Речной<br />Остров</h1>
             <p class="brand-subtitle">
-              Живой вид с дрона: вода течёт, листва колышется, камера неподвижна. Кликните на любой дом — и мы плавно подлетим к нему без склейки и чёрной вспышки.
+              Уединённые шале из бруса на полуострове между горной рекой и тихим каналом. Нажмите на любой дом на карте.
             </p>
           </div>
 
           <div class="house-list">
-            <div class="house-list-title">Объекты для бронирования (клавиши 1–4)</div>
+            <div class="house-list-title">Размещение</div>
             <div id="desktop-house-list" style="display:flex;flex-direction:column;gap:10px;"></div>
           </div>
         </div>
-
-        <div class="left-controls">
-          <button type="button" class="pill-btn is-primary" data-action="open-studio">
-            AI Видео-студия
-          </button>
-          <button type="button" class="pill-btn" data-action="toggle-compare-raw" aria-pressed="false">
-            Бесшовный стык (ФИКС)
-          </button>
-          <button type="button" class="pill-btn" id="btn-pause-motion">
-            Пауза фона
-          </button>
-          <button type="button" class="pill-btn" id="btn-toggle-debug" aria-pressed="false">
-            Debug HUD
-          </button>
-        </div>
       </aside>
 
-      <!-- Центральная интерактивная сцена (ровно 576×1024) -->
+      <!-- Центральная интерактивная сцена -->
       <section class="stage-viewport" aria-label="Интерактивная карта курорта">
         <video
           id="video-layer-a"
@@ -89,7 +70,7 @@
 
         <div class="stage-top-hud">
           <button type="button" id="btn-back" class="btn-back is-hidden">
-            ← Вернуться на карту
+            ← На карту
           </button>
         </div>
 
@@ -97,45 +78,25 @@
           id="hotspot-overlay"
           class="hotspot-overlay"
           viewBox="0 0 576 1024"
-          preserveAspectRatio="none"
+          preserveAspectRatio="xMidYMid slice"
           aria-label="Кликабельные дома на карте"
         ></svg>
 
         <div id="stage-hint" class="stage-hint">
           <span class="hint-dot" aria-hidden="true"></span>
-          <span>Нажмите на любой дом для пролёта камеры</span>
+          <span>Нажмите на любой дом</span>
         </div>
       </section>
 
-      <!-- Правая колонка: карточка архитектуры ИЛИ панель бронирования + Debug HUD -->
-      <aside class="side-rail-right" aria-label="Бронирование и диагностика">
+      <!-- Правая колонка: приглашение ИЛИ компактная карточка бронирования -->
+      <aside class="side-rail-right" aria-label="Бронирование">
         <div id="welcome-seam-card" class="welcome-seam-card">
-          <h2>Ваши 2 AI-видео подключены!</h2>
+          <h2>Шале №2 · A-Frame</h2>
           <p>
-            Фон — ваш реальный <code>720×1280</code> живой цикл с реки, а клик по <strong>Шале №2</strong> запускает ваш FPV-пролёт прямо через крыльцо внутрь деревянной спальни.
+            Двухэтажный дом из бруса с панорамным фасадом, террасой у воды и видом на скалу.
           </p>
-          <div class="seam-mini-steps">
-            <div class="seam-mini-step">
-              <strong>31.5 → 0.0</strong>
-              MAD старта после выравнивания
-            </div>
-            <div class="seam-mini-step">
-              <strong>0.29с</strong>
-              Плавный мост сдвига и цвета
-            </div>
-            <div class="seam-mini-step">
-              <strong>1.65×</strong>
-              Обратный отлёт в точный кадр
-            </div>
-          </div>
           <button type="button" class="btn-cta" data-action="launch-chalet-2">
-            ▶ Запустить пролёт к Шале №2
-          </button>
-          <button type="button" class="pill-btn" style="justify-content:center;" data-action="toggle-compare-raw" aria-pressed="false">
-            Бесшовный стык (ФИКС)
-          </button>
-          <button type="button" class="pill-btn is-primary" style="justify-content:center;" data-action="open-studio">
-            Открыть AI Видео-студию →
+            Смотреть Шале №2
           </button>
         </div>
 
@@ -145,11 +106,11 @@
               <h2 class="sheet-title" data-field="title"></h2>
               <div class="compact-meta" data-field="meta"></div>
             </div>
-            <button type="button" class="sheet-close-mobile" data-action="sheet-close" aria-label="Вернуться на карту">✕</button>
+            <button type="button" class="sheet-close-mobile" data-action="sheet-close" aria-label="На карту">✕</button>
           </div>
 
           <form id="booking-form" class="booking-form compact-form" novalidate>
-            <div class="compact-controls-row">
+            <div class="compact-dates-row">
               <div class="field compact-field">
                 <label for="booking-checkin">Заезд</label>
                 <input type="date" id="booking-checkin" required />
@@ -158,32 +119,21 @@
                 <label for="booking-checkout">Выезд</label>
                 <input type="date" id="booking-checkout" required />
               </div>
-              <div class="compact-guests-wrap">
-                <span class="compact-guests-label">Гости</span>
-                <div class="stepper-controls compact-stepper">
-                  <button type="button" class="stepper-btn" data-action="guests-minus" aria-label="Уменьшить число гостей">−</button>
-                  <strong data-field="guests">2</strong>
-                  <button type="button" class="stepper-btn" data-action="guests-plus" aria-label="Увеличить число гостей">+</button>
-                </div>
+            </div>
+
+            <div class="compact-action-row">
+              <div class="stepper-controls compact-stepper" aria-label="Количество гостей">
+                <button type="button" class="stepper-btn" data-action="guests-minus" aria-label="Уменьшить число гостей">−</button>
+                <strong data-field="guests">2</strong>
+                <button type="button" class="stepper-btn" data-action="guests-plus" aria-label="Увеличить число гостей">+</button>
               </div>
+              <button type="submit" class="btn-cta compact-cta" data-field="submit-cta">
+                Забронировать
+              </button>
             </div>
 
             <p class="form-error" data-field="error" role="alert"></p>
-
-            <button type="submit" class="btn-cta compact-cta" data-field="submit-cta">
-              Забронировать
-            </button>
           </form>
-        </div>
-
-        <div id="debug-hud" class="debug-hud is-hidden" aria-label="Телеметрия видео-слоёв">
-          <div class="debug-hud-title">LIVE SEAM TELEMETRY</div>
-          <div class="debug-row"><span>State</span><strong data-dbg="state">IDLE</strong></div>
-          <div class="debug-row"><span>Clip</span><strong data-dbg="clip">idle</strong></div>
-          <div class="debug-row"><span>Active layer</span><strong data-dbg="active">A</strong></div>
-          <div class="debug-row"><span>Opacity</span><strong data-dbg="layers">A:1.00 B:0.00</strong></div>
-          <div class="debug-row"><span>Playhead</span><strong data-dbg="time">0.00s / 0.00s</strong></div>
-          <div class="debug-row"><span>Crossfade</span><strong data-dbg="fade">300мс</strong></div>
         </div>
       </aside>
     </main>
