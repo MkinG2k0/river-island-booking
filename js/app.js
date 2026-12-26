@@ -146,8 +146,9 @@ function buildHouseLists(desktopListEl, mobileBarEl, onSelect, onHover) {
 function main() {
   installDialogLightDismissFallback();
 
-  const layerA = document.getElementById('video-layer-a');
-  const layerB = document.getElementById('video-layer-b');
+  const videoIdle = document.getElementById('video-idle');
+  const videoFlyIn = document.getElementById('video-flyin');
+  const videoFlyOut = document.getElementById('video-flyout');
   const hotspotsSvg = document.getElementById('hotspot-overlay');
   const desktopList = document.getElementById('desktop-house-list');
   const mobileBar = document.getElementById('mobile-house-bar');
@@ -188,8 +189,9 @@ function main() {
   };
 
   const director = new SeamlessVideoDirector({
-    layerA,
-    layerB,
+    videoIdle,
+    videoFlyIn,
+    videoFlyOut,
     idleUrl: DEFAULT_IDLE_URL,
     properties: PROPERTIES,
     onStateChange: ({ state, propertyId }) => {
@@ -305,9 +307,12 @@ function main() {
     }
   });
 
+  // Разблокируем все 3 видео-слоя на первом же тапе (критично для iOS Safari / мобильного Chrome)
+  const unlockOnce = () => director.unlockMobileVideos();
+  document.addEventListener('pointerdown', unlockOnce, { once: true, passive: true });
+  document.addEventListener('touchstart', unlockOnce, { once: true, passive: true });
+
   director.start();
-  // Фоновый прогрев после запуска idle_loop.mp4
-  setTimeout(() => director.preloadAll(), 450);
 }
 
 main();

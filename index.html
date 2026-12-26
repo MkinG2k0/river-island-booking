@@ -47,20 +47,33 @@
       <!-- Центральная интерактивная сцена -->
       <section class="stage-viewport" aria-label="Интерактивная карта курорта">
         <video
-          id="video-layer-a"
+          id="video-idle"
           class="video-layer"
-          poster="./assets/anchor.jpg"
+          src="./assets/videos/idle_loop.mp4"
           muted
           playsinline
+          webkit-playsinline
           loop
           preload="auto"
           aria-hidden="true"
         ></video>
         <video
-          id="video-layer-b"
+          id="video-flyin"
           class="video-layer"
+          src="./assets/videos/flyin_chalet_2.mp4"
           muted
           playsinline
+          webkit-playsinline
+          preload="auto"
+          aria-hidden="true"
+        ></video>
+        <video
+          id="video-flyout"
+          class="video-layer"
+          src="./assets/videos/flyout_chalet_2.mp4"
+          muted
+          playsinline
+          webkit-playsinline
           preload="auto"
           aria-hidden="true"
         ></video>

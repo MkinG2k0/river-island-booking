@@ -1,14 +1,10 @@
-// Двухбуферный движок бесшовных видео-переходов (Zero-Flash Double-Buffered Video Director).
-// Поддерживает два режима:
-//  - Полный (4 клипа): idle -> flyIn -> houseIdle -> flyOut -> idle.
-//  - Режим 2 AI-видео: если пользователь загрузил только idle.mp4 + flyIn.mp4 для дома
-//    (без отдельного houseIdle/flyOut), flyIn останавливается на реальном последнем кадре
-//    (фасад A-Frame дома!), а возврат назад плавно возвращает в idle с Motion-Bridge.
-//
-// Motion-Bridge:
-//  При клике в случайную секунду (например t = 3.7s) фаза волн реки в idle и в flyIn[0]
-//  не совпадает. Лёгкий композитный micro-push (scale 1 -> 1.022) + micro-blur (1.2px -> 0)
-//  на момент кроссфейда маскирует растворение волн и воспринимается как естественный рывок дрона.
+// Двух-/трёхслойный движок бесшовных видео-переходов с выделенными предзагруженными слоями.
+// Почему 3 постоянных <video> (idle, flyIn, flyOut) без poster и без смены src:
+//  1. На iOS Safari и мобильном Chrome смена src + .load() сбрасывает gesture-unlock,
+//     показывает poster (anchor.jpg) и даёт чёрный кадр/прыжок на кнопку «Назад».
+//  2. Постоянные слои загружаются 1 раз, прогреваются на первом же тапе пользователя
+//     и переключаются мгновенно через opacity (нижний остаётся 1, верхний 0 -> 1).
+//  3. Защита hasObservedStart исключает мгновенный пропуск flyOut из-за устаревшего currentTime.
 
 export const DirectorState = Object.freeze({
   IDLE: 'IDLE',
@@ -18,10 +14,14 @@ export const DirectorState = Object.freeze({
 });
 
 export class SeamlessVideoDirector {
-  constructor({ layerA, layerB, idleUrl, properties, onStateChange, onTelemetry }) {
-    this.layers = [layerA, layerB];
-    this.stageEl = layerA.parentElement;
-    this.activeIdx = 0;
+  constructor({ videoIdle, videoFlyIn, videoFlyOut, idleUrl, properties, onStateChange, onTelemetry }) {
+    this.videoIdle = videoIdle;
+    this.videoFlyIn = videoFlyIn;
+    this.videoFlyOut = videoFlyOut;
+    this.allVideos = [videoIdle, videoFlyIn, videoFlyOut];
+    this.activeEl = videoIdle;
+    this.stageEl = videoIdle.parentElement;
+
     this.state = DirectorState.IDLE;
     this.currentPropertyId = null;
     this.currentClipKey = 'idle';
@@ -35,36 +35,40 @@ export class SeamlessVideoDirector {
     this.enableMotionBridge = true;
     this.compareRawMode = false;
     this.paused = false;
+    this.unlocked = false;
+    this.holdingFinalFrame = false;
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     this.transitionSeq = 0;
-    this.nearEndTimer = null;
     this.swapTimer = null;
     this.bridgeTimer = null;
+    this.activeCleanup = null;
     this.rafHandle = null;
     this.customUrls = new Map();
-    this.preloadPool = new Map();
-    this.layerOpacities = [1, 0];
-    this.holdingFinalFrame = false;
 
     this._initLayers();
     this._setupReducedMotionListener();
   }
 
   _initLayers() {
-    for (const v of this.layers) {
+    for (const v of this.allVideos) {
       v.muted = true;
+      v.defaultMuted = true;
       v.playsInline = true;
       v.setAttribute('playsinline', '');
+      v.setAttribute('webkit-playsinline', '');
       v.setAttribute('muted', '');
       v.preload = 'auto';
+      v.removeAttribute('poster');
+      v.style.transition = 'none';
+      v.style.opacity = '0';
+      v.style.zIndex = '0';
     }
-    this.layers[0].style.zIndex = '1';
-    this.layers[0].style.opacity = '1';
-    this.layers[0].style.transition = 'none';
-    this.layers[1].style.zIndex = '2';
-    this.layers[1].style.opacity = '0';
-    this.layers[1].style.transition = 'none';
+    this.videoIdle.loop = true;
+    this.videoIdle.style.zIndex = '1';
+    this.videoIdle.style.opacity = '1';
+    this.videoFlyIn.loop = false;
+    this.videoFlyOut.loop = false;
   }
 
   _setupReducedMotionListener() {
@@ -75,44 +79,54 @@ export class SeamlessVideoDirector {
     if (mq.addEventListener) mq.addEventListener('change', handler);
   }
 
-  get activeLayer() {
-    return this.layers[this.activeIdx];
-  }
-
-  get standbyLayer() {
-    return this.layers[1 - this.activeIdx];
-  }
-
-  hasCustomFlyInWithoutHouseIdle(propertyId) {
-    if (!propertyId) return false;
-    const prop = this.properties.find((p) => p.id === propertyId);
-    if (prop && prop.holdOnArrival && !this.customUrls.has(`houseIdle:${propertyId}`)) {
-      return true;
+  /**
+   * Синхронно разблокирует и буферизует все 3 видео-слоя на первом тапе/клике пользователя
+   * (критично для iOS Safari и мобильного Chrome, чтобы «← На карту» и «✕» проигрывали flyOut).
+   */
+  unlockMobileVideos() {
+    if (this.unlocked) return;
+    this.unlocked = true;
+    for (const v of this.allVideos) {
+      if (v === this.activeEl) continue;
+      if (!v.paused) continue;
+      try {
+        v.muted = true;
+        const p = v.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            // Если за время промиса видео уже стало активным — НЕ ставим на паузу!
+            if (v !== this.activeEl) {
+              v.pause();
+              try {
+                v.currentTime = 0;
+              } catch {
+                // ok
+              }
+            }
+          }).catch(() => {});
+        }
+      } catch {
+        // ok
+      }
     }
-    return (
-      this.customUrls.has(`flyIn:${propertyId}`) &&
-      !this.customUrls.has(`houseIdle:${propertyId}`)
-    );
   }
 
-  hasCustomFlyInWithoutFlyOut(propertyId) {
-    return (
-      Boolean(propertyId) &&
-      this.customUrls.has(`flyIn:${propertyId}`) &&
-      !this.customUrls.has(`flyOut:${propertyId}`)
-    );
+  _getVideoForRole(role) {
+    if (role === 'idle') return this.videoIdle;
+    if (role === 'flyIn') return this.videoFlyIn;
+    if (role === 'flyOut') return this.videoFlyOut;
+    return this.videoIdle;
   }
 
-  setCompareRawMode(isRaw) {
-    this.compareRawMode = Boolean(isRaw);
-    if (this.compareRawMode) {
-      this.crossfadeMs = 0;
-      this.enableMotionBridge = false;
-    } else {
-      this.crossfadeMs = 240;
-      this.enableMotionBridge = true;
+  _ensureSrc(video, url) {
+    const current = video.dataset.loadedUrl || video.getAttribute('src') || '';
+    if (current !== url) {
+      video.src = url;
+      video.dataset.loadedUrl = url;
+      video.load();
+    } else if (!video.dataset.loadedUrl) {
+      video.dataset.loadedUrl = current;
     }
-    this._emitTelemetry();
   }
 
   getSlotUrl(slotKey) {
@@ -128,9 +142,15 @@ export class SeamlessVideoDirector {
       if (this.compareRawMode && prop.rawFlyIn) return prop.rawFlyIn;
       return prop.videos.flyIn;
     }
-    if (kind === 'houseIdle') return prop.videos.houseIdle;
     if (kind === 'flyOut') return prop.videos.flyOut;
     return this.idleUrl;
+  }
+
+  setCompareRawMode(isRaw) {
+    this.compareRawMode = Boolean(isRaw);
+    this.crossfadeMs = this.compareRawMode ? 0 : 240;
+    this.enableMotionBridge = !this.compareRawMode;
+    this._emitTelemetry();
   }
 
   setCustomClip(slotKey, blobUrl) {
@@ -139,10 +159,9 @@ export class SeamlessVideoDirector {
     } else {
       this.customUrls.set(slotKey, blobUrl);
     }
-    if (this.currentClipKey === slotKey) {
-      const isLoop = slotKey === 'idle' || slotKey.startsWith('houseIdle:');
-      this._transitionTo(slotKey, { loop: isLoop });
-    }
+    if (slotKey === 'idle') this._ensureSrc(this.videoIdle, this.getSlotUrl('idle'));
+    if (slotKey.startsWith('flyIn:')) this._ensureSrc(this.videoFlyIn, this.getSlotUrl(slotKey));
+    if (slotKey.startsWith('flyOut:')) this._ensureSrc(this.videoFlyOut, this.getSlotUrl(slotKey));
     this._emitTelemetry();
   }
 
@@ -152,8 +171,8 @@ export class SeamlessVideoDirector {
 
   setFlyOutSpeed(rate) {
     this.flyOutSpeed = Math.max(0.75, Math.min(2.2, Number(rate) || 1.0));
-    if (this.state === DirectorState.FLYING_OUT && this.activeLayer) {
-      this.activeLayer.playbackRate = this.flyOutSpeed;
+    if (this.state === DirectorState.FLYING_OUT) {
+      this.videoFlyOut.playbackRate = this.flyOutSpeed;
     }
   }
 
@@ -162,7 +181,7 @@ export class SeamlessVideoDirector {
     this._emitTelemetry();
   }
 
-  _triggerMotionBridge(direction = 'in', durationMs = 280) {
+  _triggerMotionBridge(direction = 'in', durationMs = 240) {
     if (!this.enableMotionBridge || this.reducedMotion || durationMs < 60) return;
     if (this.bridgeTimer) {
       clearTimeout(this.bridgeTimer);
@@ -171,7 +190,6 @@ export class SeamlessVideoDirector {
     const cls = direction === 'out' ? 'is-motion-bridge-out' : 'is-motion-bridge-in';
     this.stageEl.style.setProperty('--bridge-ms', `${durationMs}ms`);
     this.stageEl.classList.remove('is-motion-bridge-in', 'is-motion-bridge-out');
-    // Force reflow so rapid repeated transitions re-trigger the animation cleanly
     void this.stageEl.offsetWidth;
     this.stageEl.classList.add(cls);
     this.bridgeTimer = setTimeout(() => {
@@ -180,62 +198,45 @@ export class SeamlessVideoDirector {
   }
 
   preloadAll() {
-    // Предзагружаем только активные демо-клипы Шале №2, чтобы не тратить трафик на лишние ~10 МБ
-    const urls = new Set();
-    const chalet2 = this.properties.find((p) => p.id === 'chalet_2');
-    if (chalet2) {
-      urls.add(chalet2.videos.flyIn);
-      urls.add(chalet2.videos.flyOut);
-    }
-    for (const url of urls) {
-      if (url === this.idleUrl || this.preloadPool.has(url)) continue;
-      const v = document.createElement('video');
-      v.muted = true;
-      v.playsInline = true;
-      v.preload = 'auto';
-      v.src = url;
-      this.preloadPool.set(url, v);
-    }
+    // Все 3 <video> уже смонтированы в DOM с preload="auto" — дополнительно дёргать ничего не нужно.
   }
 
   async start() {
-    const v = this.activeLayer;
-    v.src = this.getSlotUrl('idle');
-    v.loop = true;
-    v.playbackRate = 1.0;
-    v.currentTime = 0;
+    this.activeEl = this.videoIdle;
+    this._ensureSrc(this.videoIdle, this.getSlotUrl('idle'));
+    this.videoIdle.loop = true;
+    this.videoIdle.playbackRate = 1.0;
+    this.videoIdle.style.zIndex = '1';
+    this.videoIdle.style.opacity = '1';
     this.currentClipKey = 'idle';
     this.holdingFinalFrame = false;
     this._setState(DirectorState.IDLE, null);
     try {
-      await v.play();
+      await this.videoIdle.play();
     } catch {
-      // Браузер может ждать жест пользователя; poster/anchor.jpg останется виден
+      // Браузер может ждать первый жест пользователя
     }
     this._startTelemetryLoop();
   }
 
   togglePause() {
     this.paused = !this.paused;
-    const active = this.activeLayer;
     if (this.paused) {
-      active.pause();
+      this.activeEl.pause();
     } else if (!this.holdingFinalFrame) {
-      active.play().catch(() => {});
+      this.activeEl.play().catch(() => {});
     }
     this._emitTelemetry();
     return this.paused;
   }
 
-  /** Выбрать дом: плавный пролёт -> цикл у дома (или стоп-кадр в режиме 2 AI-видео) */
+  /** Пролёт к дому: всегда плавный flyIn -> фиксация на реальном финальном кадре спальни */
   async flyToHouse(propertyId) {
     if (!propertyId) return;
-    if (this.state === DirectorState.AT_HOUSE && this.currentPropertyId === propertyId) {
-      return;
-    }
-    if (this.state === DirectorState.FLYING_IN && this.currentPropertyId === propertyId) {
-      return;
-    }
+    if (this.state === DirectorState.AT_HOUSE && this.currentPropertyId === propertyId) return;
+    if (this.state === DirectorState.FLYING_IN && this.currentPropertyId === propertyId) return;
+
+    this.unlockMobileVideos();
 
     const seq = ++this.transitionSeq;
     this._clearPendingTimers();
@@ -243,110 +244,96 @@ export class SeamlessVideoDirector {
     this.holdingFinalFrame = false;
 
     const flyInKey = `flyIn:${propertyId}`;
-    const houseIdleKey = `houseIdle:${propertyId}`;
-    const twoVideoMode = this.hasCustomFlyInWithoutHouseIdle(propertyId);
-
-    if (this.reducedMotion && !twoVideoMode) {
-      this._setState(DirectorState.AT_HOUSE, propertyId);
-      await this._transitionTo(houseIdleKey, { loop: true, seq, fadeMs: 220 });
-      return;
-    }
-
     this._setState(DirectorState.FLYING_IN, propertyId);
+
     const fadeMs = this.compareRawMode ? 0 : Math.max(120, this.crossfadeMs);
-    const ok = await this._transitionTo(flyInKey, {
+    const ok = await this._transitionToLayer({
+      role: 'flyIn',
+      clipKey: flyInKey,
       loop: false,
       seq,
       fadeMs,
       bridgeDirection: 'in',
-      holdFinalFrame: twoVideoMode,
-      onNearEnd: twoVideoMode
-        ? (videoEl) => {
-            if (seq !== this.transitionSeq) return;
-            // Режим 2 AI-видео: аккуратно фиксируем реальный последний кадр AI-ролика (фасад A-Frame!)
-            if (Number.isFinite(videoEl.duration) && videoEl.duration > 0.08) {
-              try {
-                videoEl.currentTime = Math.max(0, videoEl.duration - 0.04);
-              } catch {
-                // ok
-              }
-            }
-            videoEl.pause();
-            this.holdingFinalFrame = true;
-            this._setState(DirectorState.AT_HOUSE, propertyId);
+      holdFinalFrame: true,
+      onNearEnd: (videoEl) => {
+        if (seq !== this.transitionSeq) return;
+        if (Number.isFinite(videoEl.duration) && videoEl.duration > 0.08) {
+          try {
+            videoEl.currentTime = Math.max(0, videoEl.duration - 0.04);
+          } catch {
+            // ok
           }
-        : () => {
-            if (seq !== this.transitionSeq) return;
-            this._setState(DirectorState.AT_HOUSE, propertyId);
-            this._transitionTo(houseIdleKey, {
-              loop: true,
-              seq,
-              fadeMs: Math.max(180, this.crossfadeMs),
-            });
-          },
+        }
+        videoEl.pause();
+        this.holdingFinalFrame = true;
+        this._setState(DirectorState.AT_HOUSE, propertyId);
+      },
     });
 
-    if (!ok && seq === this.transitionSeq && !twoVideoMode) {
-      this._setState(DirectorState.AT_HOUSE, propertyId);
-      await this._transitionTo(houseIdleKey, { loop: true, seq });
+    if (!ok && seq === this.transitionSeq) {
+      this._setState(DirectorState.IDLE, null);
     }
   }
 
-  /** Вернуться на общий план */
+  /**
+   * Возврат на карту: симметрично ВСЕГДА проигрывает flyOut на выделенном слое #video-flyout,
+   * вне зависимости от prefers-reduced-motion, чтобы телефон и ПК вели себя одинаково!
+   */
   async returnToOverview() {
-    if (this.state === DirectorState.IDLE || this.state === DirectorState.FLYING_OUT) {
-      return;
-    }
+    if (this.state === DirectorState.IDLE || this.state === DirectorState.FLYING_OUT) return;
 
-    const fromPropId = this.currentPropertyId;
+    this.unlockMobileVideos();
+
+    const fromPropId = this.currentPropertyId || 'chalet_2';
     const seq = ++this.transitionSeq;
     this._clearPendingTimers();
     this.paused = false;
     this.holdingFinalFrame = false;
 
-    const twoVideoNoFlyOut = this.hasCustomFlyInWithoutFlyOut(fromPropId);
-
-    if (this.reducedMotion || !fromPropId || twoVideoNoFlyOut) {
-      this._setState(DirectorState.IDLE, null);
-      await this._transitionTo('idle', {
-        loop: true,
-        seq,
-        fadeMs: Math.max(220, this.crossfadeMs),
-        bridgeDirection: twoVideoNoFlyOut ? 'out' : null,
-      });
-      return;
-    }
-
     const flyOutKey = `flyOut:${fromPropId}`;
     this._setState(DirectorState.FLYING_OUT, fromPropId);
-    const ok = await this._transitionTo(flyOutKey, {
+
+    const ok = await this._transitionToLayer({
+      role: 'flyOut',
+      clipKey: flyOutKey,
       loop: false,
       seq,
+      fadeMs: Math.max(140, this.crossfadeMs),
       playbackRate: this.flyOutSpeed,
+      holdFinalFrame: false,
       onNearEnd: () => {
         if (seq !== this.transitionSeq) return;
         this._setState(DirectorState.IDLE, null);
-        this._transitionTo('idle', {
+        this._transitionToLayer({
+          role: 'idle',
+          clipKey: 'idle',
           loop: true,
           seq,
           fadeMs: Math.max(180, this.crossfadeMs),
         });
       },
     });
+
     if (!ok && seq === this.transitionSeq) {
       this._setState(DirectorState.IDLE, null);
-      await this._transitionTo('idle', { loop: true, seq });
+      await this._transitionToLayer({
+        role: 'idle',
+        clipKey: 'idle',
+        loop: true,
+        seq,
+        fadeMs: 220,
+      });
     }
   }
 
   _clearPendingTimers() {
-    if (this.nearEndTimer) {
-      clearTimeout(this.nearEndTimer);
-      this.nearEndTimer = null;
-    }
     if (this.swapTimer) {
       clearTimeout(this.swapTimer);
       this.swapTimer = null;
+    }
+    if (this.activeCleanup) {
+      this.activeCleanup();
+      this.activeCleanup = null;
     }
   }
 
@@ -357,98 +344,109 @@ export class SeamlessVideoDirector {
     this._emitTelemetry();
   }
 
-  _waitForFirstDecodedFrame(video) {
+  _waitForRealFrame(video, seq, maxWaitMs = 3500) {
     return new Promise((resolve) => {
       let done = false;
+      let timer = null;
+
       const finish = () => {
         if (done) return;
         done = true;
+        if (timer) clearTimeout(timer);
+        video.removeEventListener('timeupdate', onTime);
+        video.removeEventListener('loadeddata', onData);
         resolve();
       };
-      const safety = setTimeout(finish, 450);
 
-      if (typeof video.requestVideoFrameCallback === 'function') {
-        video.requestVideoFrameCallback(() => {
-          clearTimeout(safety);
+      const checkReady = () => {
+        if (seq !== this.transitionSeq) {
           finish();
-        });
-        return;
-      }
-
-      const waitPaint = () => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            clearTimeout(safety);
-            finish();
-          });
-        });
+          return;
+        }
+        if (video.readyState >= 2) {
+          if (typeof video.requestVideoFrameCallback === 'function') {
+            video.requestVideoFrameCallback(() => finish());
+          } else if (video.currentTime > 0.005) {
+            requestAnimationFrame(() => requestAnimationFrame(finish));
+          }
+        }
       };
 
-      if (video.readyState >= 2) {
-        waitPaint();
-      } else {
-        video.addEventListener('loadeddata', waitPaint, { once: true });
-      }
+      const onTime = () => {
+        if (video.readyState >= 2 && video.currentTime > 0.005) {
+          finish();
+        }
+      };
+
+      const onData = () => checkReady();
+
+      timer = setTimeout(finish, maxWaitMs);
+      video.addEventListener('timeupdate', onTime);
+      video.addEventListener('loadeddata', onData);
+      checkReady();
     });
   }
 
-  async _transitionTo(
+  async _transitionToLayer({
+    role,
     clipKey,
-    {
-      loop = false,
-      seq = this.transitionSeq,
-      onNearEnd = null,
-      playbackRate = 1.0,
-      fadeMs = null,
-      bridgeDirection = null,
-      holdFinalFrame = false,
-    } = {}
-  ) {
+    loop = false,
+    seq = this.transitionSeq,
+    onNearEnd = null,
+    playbackRate = 1.0,
+    fadeMs = null,
+    bridgeDirection = null,
+    holdFinalFrame = false,
+  }) {
+    const target = this._getVideoForRole(role);
+    const prev = this.activeEl;
     const url = this.getSlotUrl(clipKey);
-    const active = this.activeLayer;
-    const standby = this.standbyLayer;
-    const standbyIdx = 1 - this.activeIdx;
-    const activeIdx = this.activeIdx;
-    const effectiveFadeMs = fadeMs !== null ? fadeMs : this.reducedMotion ? 160 : this.crossfadeMs;
+    const effectiveFadeMs = fadeMs !== null ? fadeMs : this.crossfadeMs;
 
-    standby.style.transition = 'none';
-    standby.style.opacity = '0';
-    standby.style.zIndex = '2';
-    active.style.zIndex = '1';
-    active.style.opacity = '1';
-    this.layerOpacities[activeIdx] = 1;
-    this.layerOpacities[standbyIdx] = 0;
+    this._ensureSrc(target, url);
+    target.loop = loop;
+    target.muted = true;
+    target.playsInline = true;
+    target.playbackRate = playbackRate;
 
-    if (standby.dataset.clipUrl !== url) {
-      standby.src = url;
-      standby.dataset.clipUrl = url;
-      standby.load();
+    // Сбрасываем в начало (для idle можно продолжать плавный цикл без рывка)
+    if (!loop) {
+      try {
+        target.currentTime = 0;
+      } catch {
+        // ok before metadata
+      }
     }
-    standby.loop = loop;
-    standby.muted = true;
-    standby.playsInline = true;
-    standby.playbackRate = playbackRate;
-    try {
-      standby.currentTime = 0;
-    } catch {
-      // ok before metadata
+
+    // Держим предыдущий слой полностью видимым под новым (никогда не затухаем его одновременно!)
+    if (prev !== target) {
+      prev.style.transition = 'none';
+      prev.style.zIndex = '1';
+      prev.style.opacity = '1';
+      target.style.transition = 'none';
+      target.style.zIndex = '2';
+      target.style.opacity = '0';
     }
 
     try {
-      await standby.play();
+      await target.play();
     } catch (err) {
-      console.warn('Video play deferred/failed:', url, err);
+      console.warn('Video play failed:', role, url, err);
       return false;
     }
     if (seq !== this.transitionSeq) {
-      standby.pause();
+      if (target !== this.activeEl) target.pause();
       return false;
     }
 
-    await this._waitForFirstDecodedFrame(standby);
-    if (seq !== this.transitionSeq) {
-      standby.pause();
-      return false;
+    // Ждём настоящий декодированный кадр (до 3.5с на медленной мобильной сети,
+    // удерживая предыдущий кадр спальни/карты без вспышки anchor.jpg!)
+    if (prev !== target) {
+      await this._waitForRealFrame(target, seq, 3500);
+      if (seq !== this.transitionSeq) {
+        target.pause();
+        return false;
+      }
     }
 
     this.currentClipKey = clipKey;
@@ -456,80 +454,78 @@ export class SeamlessVideoDirector {
       this._triggerMotionBridge(bridgeDirection, Math.max(200, effectiveFadeMs));
     }
 
-    standby.getBoundingClientRect();
-    standby.style.transition = `opacity ${effectiveFadeMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
-    standby.style.opacity = '1';
-    this.layerOpacities[standbyIdx] = 1;
+    if (prev !== target) {
+      target.getBoundingClientRect();
+      target.style.transition = `opacity ${effectiveFadeMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      target.style.opacity = '1';
+    }
     this._emitTelemetry();
 
     if (!loop && onNearEnd) {
-      if (holdFinalFrame) {
-        // Для реального AI-видео со стоп-кадром в конце НЕ используем wall-clock setTimeout:
-        // ждём реального события 'ended' (или остатка < 0.06s), чтобы даже при холодной загрузке
-        // ролик гарантированно долетел до финального кадра спальни!
-        let fired = false;
-        const finishAtEnd = () => {
-          if (fired || seq !== this.transitionSeq) return;
-          fired = true;
-          standby.removeEventListener('ended', finishAtEnd);
-          standby.removeEventListener('timeupdate', onTimeUpdate);
-          onNearEnd(standby);
-        };
-        const onTimeUpdate = () => {
-          if (seq !== this.transitionSeq) {
-            standby.removeEventListener('timeupdate', onTimeUpdate);
-            return;
-          }
-          if (Number.isFinite(standby.duration) && standby.duration > 0.2) {
-            if (standby.duration - standby.currentTime <= 0.06) {
-              finishAtEnd();
-            }
-          }
-        };
-        standby.addEventListener('ended', finishAtEnd, { once: true });
-        standby.addEventListener('timeupdate', onTimeUpdate);
-      } else {
-        // Используем real playback timeupdate вместо wall-clock setTimeout, чтобы даже при
-        // медленной буферизации переход произошёл именно за crossfadeMs до реального конца клипа.
-        let fired = false;
-        const finishNearEnd = () => {
-          if (fired || seq !== this.transitionSeq) return;
-          fired = true;
-          standby.removeEventListener('ended', finishNearEnd);
-          standby.removeEventListener('timeupdate', onTimeUpdate);
-          onNearEnd(standby);
-        };
-        const onTimeUpdate = () => {
-          if (seq !== this.transitionSeq) {
-            standby.removeEventListener('timeupdate', onTimeUpdate);
-            return;
-          }
-          const dur = standby.duration;
-          if (!Number.isFinite(dur) || dur <= 0.2) return;
-          const leadSec = Math.min(effectiveFadeMs / 1000, dur * 0.25) * (standby.playbackRate || 1.0);
-          if (dur - standby.currentTime <= Math.max(0.08, leadSec)) {
-            finishNearEnd();
-          }
-        };
-        standby.addEventListener('ended', finishNearEnd, { once: true });
-        standby.addEventListener('timeupdate', onTimeUpdate);
-      }
+      let fired = false;
+      let hasObservedStart = false;
+
+      const cleanup = () => {
+        target.removeEventListener('ended', onEnded);
+        target.removeEventListener('timeupdate', onTimeUpdate);
+      };
+
+      const fireOnce = () => {
+        if (fired || seq !== this.transitionSeq) return;
+        fired = true;
+        cleanup();
+        onNearEnd(target);
+      };
+
+      const onEnded = () => {
+        // Не реагируем на ложное ended до реального старта
+        if (hasObservedStart || target.currentTime > 0.2) {
+          fireOnce();
+        }
+      };
+
+      const onTimeUpdate = () => {
+        if (seq !== this.transitionSeq) {
+          cleanup();
+          return;
+        }
+        const dur = target.duration;
+        const ct = target.currentTime;
+        if (!Number.isFinite(dur) || dur <= 0.3) return;
+        if (ct > 0.08 && ct < dur - 0.35) {
+          hasObservedStart = true;
+        }
+        if (!hasObservedStart) return;
+
+        if (holdFinalFrame) {
+          if (dur - ct <= 0.06) fireOnce();
+        } else {
+          const leadSec = Math.min(effectiveFadeMs / 1000, dur * 0.25) * (target.playbackRate || 1.0);
+          if (dur - ct <= Math.max(0.08, leadSec)) fireOnce();
+        }
+      };
+
+      target.addEventListener('ended', onEnded);
+      target.addEventListener('timeupdate', onTimeUpdate);
+      this.activeCleanup = cleanup;
     }
 
     this.swapTimer = setTimeout(() => {
       if (seq !== this.transitionSeq) return;
-      active.style.transition = 'none';
-      active.style.opacity = '0';
-      active.style.zIndex = '0';
-      active.pause();
-      standby.style.transition = 'none';
-      standby.style.zIndex = '1';
-      standby.style.opacity = '1';
-      this.activeIdx = standbyIdx;
-      this.layerOpacities[standbyIdx] = 1;
-      this.layerOpacities[activeIdx] = 0;
+      if (prev !== target) {
+        prev.style.transition = 'none';
+        prev.style.opacity = '0';
+        prev.style.zIndex = '0';
+        if (prev !== this.videoIdle) {
+          prev.pause();
+        }
+      }
+      target.style.transition = 'none';
+      target.style.zIndex = '1';
+      target.style.opacity = '1';
+      this.activeEl = target;
       this._emitTelemetry();
-    }, effectiveFadeMs + 24);
+    }, effectiveFadeMs + 28);
 
     return true;
   }
@@ -537,7 +533,7 @@ export class SeamlessVideoDirector {
   _startTelemetryLoop() {
     let lastEmit = 0;
     const tick = (now) => {
-      if (now - lastEmit > 110) {
+      if (now - lastEmit > 120) {
         lastEmit = now;
         this._emitTelemetry();
       }
@@ -547,18 +543,16 @@ export class SeamlessVideoDirector {
   }
 
   _emitTelemetry() {
-    const a = this.layers[0];
-    const b = this.layers[1];
-    const cur = this.activeLayer;
+    const cur = this.activeEl;
     this.onTelemetry({
       state: this.state,
       propertyId: this.currentPropertyId,
-      activeLayerName: this.activeIdx === 0 ? 'A' : 'B',
+      activeLayerName: cur ? cur.id : '-',
       clipKey: this.currentClipKey,
-      currentTime: Number.isFinite(cur.currentTime) ? cur.currentTime : 0,
-      duration: Number.isFinite(cur.duration) ? cur.duration : 0,
-      layerAOpacity: Number(getComputedStyle(a).opacity || this.layerOpacities[0]).toFixed(2),
-      layerBOpacity: Number(getComputedStyle(b).opacity || this.layerOpacities[1]).toFixed(2),
+      currentTime: Number.isFinite(cur?.currentTime) ? cur.currentTime : 0,
+      duration: Number.isFinite(cur?.duration) ? cur.duration : 0,
+      layerAOpacity: Number(getComputedStyle(this.videoIdle).opacity || 0).toFixed(2),
+      layerBOpacity: Number(getComputedStyle(this.videoFlyIn).opacity || 0).toFixed(2),
       paused: this.paused,
       crossfadeMs: this.crossfadeMs,
       flyOutSpeed: this.flyOutSpeed,
